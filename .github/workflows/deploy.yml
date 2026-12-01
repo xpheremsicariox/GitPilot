@@ -25,18 +25,12 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 'lts/*'
-          cache: 'npm'
 
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v6
 
       - name: Install Dependencies
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci
-          else
-            npm install
-          fi
+        run: npm install
 
       - name: Build Static Production App (Relative Base Path)
         run: npx vite build --base="./"
