@@ -1,0 +1,6 @@
+{
+  "name": "ALPR Lite Studio",
+  "description": "LSPDFR ALPR Lite plugin builder, live patrol radar simulator, and one-click GitHub Actions build.yml deployer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
