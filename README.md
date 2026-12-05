@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/apex-banner.svg" alt="GitPilot — Created by Pherem Sicario" width="100%"></p>
+
 # GitPilot
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
