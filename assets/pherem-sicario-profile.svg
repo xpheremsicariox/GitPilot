@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="Pherem Sicario GitHub profile banner">
-<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#020817"/><stop offset=".65" stop-color="#0d2342"/><stop offset="1" stop-color="#1d0d24"/></linearGradient><linearGradient id="ink"><stop stop-color="#f4fcff"/><stop offset="1" stop-color="#14baff"/></linearGradient><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" stroke="#1d669b" stroke-opacity=".27" fill="none"/></pattern></defs><rect width="1200" height="300" fill="url(#bg)"/><rect width="1200" height="300" fill="url(#grid)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" role="img" aria-label="Pherem Sicario GitHub profile banner">
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#020817"/><stop offset=".65" stop-color="#0d2342"/><stop offset="1" stop-color="#1d0d24"/></linearGradient><linearGradient id="ink"><stop stop-color="#f4fcff"/><stop offset="1" stop-color="#14baff"/></linearGradient><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" stroke="#1d669b" stroke-opacity=".27" fill="none"/></pattern></defs><rect width="1200" height="440" fill="url(#bg)"/><rect width="1200" height="300" fill="url(#grid)"/>
 <path d="M0 170 H250 L290 120 L380 120 M820 120 H900 L935 90 H1050 L1080 115 H1200" stroke="#10c9ff" stroke-opacity=".7" stroke-width="3" fill="none"/>
 <path d="M535 80 L600 9 L665 80 L630 80 L600 44 L570 80 Z" fill="#16b9ff"/><path d="M574 80 L600 49 L626 80" stroke="#d6faff" fill="none" stroke-width="5"/>
-<text x="600" y="158" text-anchor="middle" font-family="Arial, sans-serif" font-size="70" font-weight="bold" font-style="italic" fill="url(#ink)">PHEREM SICARIO</text>
+<text x="600" y="201" text-anchor="middle" font-family="Arial, sans-serif" font-size="95" font-weight="bold" font-style="italic" fill="url(#ink)">PHEREM SICARIO</text>
 <path d="M175 185 H1025" stroke="#12baff" stroke-width="2"/>
-<text x="600" y="218" text-anchor="middle" font-family="Arial, sans-serif" font-size="21" fill="#c1e5ff" letter-spacing="4">APEX PLUGIN SUITE  •  GITPILOT</text>
-<text x="600" y="267" text-anchor="middle" font-family="Arial, sans-serif" font-size="17" fill="#7bc8fa">LSPDFR DEVELOPMENT  /  GITHUB WORKFLOWS  /  COMMUNITY TOOLS</text>
-<rect x="7" y="7" width="1186" height="286" fill="none" stroke="#0fbaff" stroke-width="3"/></svg>
+<text x="600" y="278" text-anchor="middle" font-family="Arial, sans-serif" font-size="28" fill="#c1e5ff" letter-spacing="4">APEX PLUGIN SUITE  •  GITPILOT</text>
+<text x="600" y="347" text-anchor="middle" font-family="Arial, sans-serif" font-size="21" fill="#7bc8fa">LSPDFR DEVELOPMENT  /  GITHUB WORKFLOWS  /  COMMUNITY TOOLS</text>
+<rect x="7" y="7" width="1186" height="426" fill="none" stroke="#0fbaff" stroke-width="3"/></svg>
