@@ -14,9 +14,17 @@
 ## Features
 
 * **Dynamic Multi-User Repo & Branch Picker:** Authenticate with a GitHub Personal Access Token (`ghp_...` or `github_pat_...`) to load your profile, repositories, and branches automatically—or enter any `owner/repo` manually.
-* **Mobile Folder & `.ZIP` Build Staging:** Extract `.zip` archives on the fly, stage nested folder trees (`src/`, `Config/`, `.github/workflows/`, etc.), and commit multi-file updates in a single atomic push.
+* **Mobile Folder & `.ZIP` Build Staging:** Extract `.zip` archives on the fly, stage nested folder trees (`src/`, `Config/`, `.github/workflows/`, etc.), and send a batch of files to GitHub. GitPilot commits files individually, so GitHub rate limits can interrupt large batches.
 * **Live GitHub Actions Monitor & Artifact Downloader:** Track workflow runs in real time with status badges and download compiled `.zip` / `.dll` build artifacts directly to your device.
 * **Installable Mobile PWA:** Works offline-ready as an Android/iOS home-screen app via GitHub Pages.
+
+---
+
+## Upload limits
+
+Each ZIP can contain up to **500 usable files**. GitPilot skips ignored entries such as `.git/` and `node_modules/` before counting. The ZIP can be up to **60 MB** with **50 MB** of extracted files.
+
+Individual files can be up to **5 MB for text** or **25 MB for binary data**, including files inside ZIPs. The repository editor supports text files up to 5 MB. The optional server accepts up to 500 files and 50 MB of file data per deployment, measured before Base64 encoding. All limits use decimal MB (1,000,000 bytes).
 
 ---
 

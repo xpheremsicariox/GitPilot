@@ -1,4 +1,12 @@
 import JSZip from 'jszip';
+import {
+  MAX_BINARY_BYTES,
+  MAX_FILES,
+  MAX_TEXT_BYTES,
+  MAX_TOTAL_BYTES,
+  MAX_ZIP_BYTES,
+  formatBytes,
+} from './fileLimits';
 import type { DroppedProjectFile } from '../types/builder';
 
 export const QUICK_FOLDER_PRESETS = [
@@ -9,11 +17,6 @@ export const QUICK_FOLDER_PRESETS = [
   'Config',
   '.github/workflows',
 ] as const;
-
-const MAX_EXTRACTED_FILES = 60;
-const MAX_TEXT_FILE_BYTES = 500_000;
-const MAX_BINARY_BYTES = 10_000_000;
-const MAX_TOTAL_BYTES = 25_000_000;
 
 const TEXT_EXTENSIONS = new Set<string>([
   'cs',
@@ -186,47 +189,72 @@ export async function readDroppedFile(file: File, folderPrefix = ''): Promise<Dr
     sanitizeDroppedRepoPath(prefixed) || sanitizeDroppedRepoPath(file.name) || 'dropped-file.txt';
   const baseName = safeRepoPath.split('/').pop() || file.name;
 
-  const buf = await file.arrayBuffer();
-  const bytes = new Uint8Array(buf);
-  const treatAsText = isLikelyTextFile(baseName, file.type) && !bytesContainNullBinary(bytes);
-
-  if (treatAsText) {
-    if (bytes.byteLength > MAX_TEXT_FILE_BYTES) {
-      throw new Error(`Text file "${baseName}" exceeds the 500KB limit.`);
-    }
-    const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-    return {
-      id: `drop-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      repoPath: safeRepoPath,
-      fileName: baseName,
-      content: text,
-      encoding: 'utf8',
-      sizeBytes: bytes.byteLength,
-      mimeType: file.type || 'text/plain',
-    };
+  if (file.size > MAX_BINARY_BYTES) {
+    throw new Error(`File "${baseName}" exceeds the ${formatBytes(MAX_BINARY_BYTES)} per-file limit.`);
   }
+  return makeDroppedFile(safeRepoPath, new Uint8Array(await file.arrayBuffer()), file.type);
+}
 
-  if (bytes.byteLength > MAX_BINARY_BYTES) {
-    throw new Error(`Binary file "${baseName}" exceeds the 10MB per-file limit.`);
+function makeDroppedFile(repoPath: string, bytes: Uint8Array, mimeType = ''): DroppedProjectFile {
+  const fileName = repoPath.split('/').pop() || repoPath;
+  const isText = isLikelyTextFile(fileName, mimeType) && !bytesContainNullBinary(bytes);
+  if (isText && bytes.byteLength > MAX_TEXT_BYTES) {
+    throw new Error(`Text file "${repoPath}" exceeds the ${formatBytes(MAX_TEXT_BYTES)} limit.`);
   }
 
   return {
     id: `drop-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    repoPath: safeRepoPath,
-    fileName: baseName,
-    content: uint8ToBase64(bytes),
-    encoding: 'base64',
+    repoPath,
+    fileName,
+    content: isText ? new TextDecoder().decode(bytes) : uint8ToBase64(bytes),
+    encoding: isText ? 'utf8' : 'base64',
     sizeBytes: bytes.byteLength,
-    mimeType: file.type || 'application/octet-stream',
+    mimeType: mimeType || (isText ? 'text/plain' : 'application/octet-stream'),
   };
 }
 
+// Stop inflating as soon as an entry exceeds the remaining budget.
+function readZipEntry(entry: JSZip.JSZipObject, remaining: number): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    // JSZip exposes this API at runtime but omits it from JSZipObject's types.
+    const streamingEntry = entry as JSZip.JSZipObject & {
+      internalStream(type: 'uint8array'): JSZip.JSZipStreamHelper<Uint8Array>;
+    };
+    const stream = streamingEntry.internalStream('uint8array');
+    stream.on('data', (chunk) => {
+      if (size > MAX_BINARY_BYTES || size > remaining) return;
+      size += chunk.byteLength;
+      if (size > MAX_BINARY_BYTES || size > remaining) {
+        stream.pause();
+        reject(new Error(size > MAX_BINARY_BYTES
+          ? `File "${entry.name}" exceeds the ${formatBytes(MAX_BINARY_BYTES)} per-file limit.`
+          : `Total extracted archive size exceeds the ${formatBytes(MAX_TOTAL_BYTES)} limit.`));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    stream.on('error', reject);
+    stream.on('end', () => {
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      resolve(bytes);
+    });
+    stream.resume();
+  });
+}
+
 export async function importAnyZipToDropZone(file: File): Promise<UniversalDropZipResult> {
-  if (file.size > 30_000_000) {
-    throw new Error('ZIP file exceeds the 30MB maximum upload limit.');
+  if (file.size > MAX_ZIP_BYTES) {
+    throw new Error(`ZIP file exceeds the ${formatBytes(MAX_ZIP_BYTES)} upload limit.`);
   }
 
-  const zip = await JSZip.loadAsync(file);
+  const zip = await JSZip.loadAsync(await file.arrayBuffer());
   const validEntries: Array<{ normalizedPath: string; entry: JSZip.JSZipObject }> = [];
   let skippedCount = 0;
 
@@ -243,9 +271,9 @@ export async function importAnyZipToDropZone(file: File): Promise<UniversalDropZ
   if (validEntries.length === 0) {
     throw new Error('No usable files were found inside this ZIP archive.');
   }
-  if (validEntries.length > MAX_EXTRACTED_FILES) {
+  if (validEntries.length > MAX_FILES) {
     throw new Error(
-      `ZIP contains ${validEntries.length} files (maximum ${MAX_EXTRACTED_FILES} files per upload).`
+      `ZIP contains ${validEntries.length} files (maximum ${MAX_FILES} files per upload).`
     );
   }
 
@@ -263,47 +291,9 @@ export async function importAnyZipToDropZone(file: File): Promise<UniversalDropZ
       continue;
     }
 
-    const baseName = safePath.split('/').pop() || safePath;
-    const uint8 = await item.entry.async('uint8array');
-    const treatAsText = isLikelyTextFile(baseName) && !bytesContainNullBinary(uint8);
-
-    if (treatAsText) {
-      if (uint8.byteLength > MAX_TEXT_FILE_BYTES) {
-        throw new Error(`Text file "${safePath}" exceeds the 500KB limit.`);
-      }
-      runningBytes += uint8.byteLength;
-      if (runningBytes > MAX_TOTAL_BYTES) {
-        throw new Error('Total extracted archive size exceeds the 25MB safety limit.');
-      }
-      const text = new TextDecoder('utf-8', { fatal: false }).decode(uint8);
-      files.push({
-        id: `drop-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        repoPath: safePath,
-        fileName: baseName,
-        content: text,
-        encoding: 'utf8',
-        sizeBytes: uint8.byteLength,
-        mimeType: 'text/plain',
-      });
-    } else {
-      if (uint8.byteLength > MAX_BINARY_BYTES) {
-        throw new Error(`Binary file "${safePath}" exceeds the 10MB per-file limit.`);
-      }
-      runningBytes += uint8.byteLength;
-      if (runningBytes > MAX_TOTAL_BYTES) {
-        throw new Error('Total extracted archive size exceeds the 25MB safety limit.');
-      }
-      const base64Content = await item.entry.async('base64');
-      files.push({
-        id: `drop-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        repoPath: safePath,
-        fileName: baseName,
-        content: base64Content,
-        encoding: 'base64',
-        sizeBytes: uint8.byteLength,
-        mimeType: 'application/octet-stream',
-      });
-    }
+    const bytes = await readZipEntry(item.entry, MAX_TOTAL_BYTES - runningBytes);
+    runningBytes += bytes.byteLength;
+    files.push(makeDroppedFile(safePath, bytes));
   }
 
   return { files, skippedCount };
