@@ -1,3 +1,4 @@
+import { formatBytes } from '../lib/fileLimits';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Folder,
@@ -47,12 +48,6 @@ interface RepoBrowserViewProps {
   onChangeFolderPresets: (next: string[]) => void;
   onGoToPush: () => void;
   onCommitSuccess?: (commitSha?: string) => void;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export function RepoBrowserView({

@@ -34,6 +34,14 @@ import type {
   GitHubWorkflowInfo,
   StagedCodeCheckSummary,
 } from '../types/builder';
+import {
+  MAX_BINARY_BYTES,
+  MAX_FILES,
+  MAX_TEXT_BYTES,
+  MAX_TOTAL_BYTES,
+  MAX_ZIP_BYTES,
+  formatBytes,
+} from '../lib/fileLimits';
 import { getCodeContentSignature, runLocalCodeCheck } from '../lib/codeChecker';
 import {
   exportDroppedFilesAsZip,
@@ -82,12 +90,6 @@ interface DropZoneViewProps {
   onClearDroppedFiles: () => void;
   onPushFiles: (commitMessage: string, triggerWorkflow: boolean, workflowId?: string) => void;
   onGoToWorkflow: () => void;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export function DropZoneView({
@@ -709,6 +711,11 @@ export function DropZoneView({
               ) : (
                 'Every uploaded text file is scanned automatically for errors so you can fix issues before sending to your repo build.'
               )}
+            </p>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Up to {formatBytes(MAX_TEXT_BYTES)} per text file and {formatBytes(MAX_BINARY_BYTES)} per binary file.
+              {' '}Each ZIP can be up to {formatBytes(MAX_ZIP_BYTES)} with {MAX_FILES} files
+              {' '}and {formatBytes(MAX_TOTAL_BYTES)} extracted.
             </p>
           </div>
 

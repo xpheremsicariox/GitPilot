@@ -4,6 +4,9 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
 
+import { MAX_BINARY_BYTES, MAX_FILES, MAX_TEXT_BYTES, MAX_TOTAL_BYTES, formatBytes } from './src/lib/fileLimits.ts';
+import { readRepoFile } from './src/lib/readRepoFile.ts';
+
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -146,19 +149,6 @@ function isAllowedArtifactRedirectUrl(rawUrl: string): boolean {
   }
 }
 
-function looksBinaryBuffer(buf: Buffer): boolean {
-  const sampleLen = Math.min(buf.length, 4096);
-  let suspicious = 0;
-  for (let i = 0; i < sampleLen; i += 1) {
-    const byte = buf[i];
-    if (byte === 0) return true;
-    if (byte < 7 || (byte > 14 && byte < 32)) {
-      suspicious += 1;
-    }
-  }
-  return sampleLen > 0 && suspicious / sampleLen > 0.12;
-}
-
 async function githubFetch(
   apiPath: string,
   token: string,
@@ -258,7 +248,10 @@ async function fetchRepoWorkflows(
 
 async function startServer() {
   const app = express();
-  app.use('/api/github/deploy-and-build', express.json({ limit: '28mb' }));
+  // Allow for Base64 expansion and JSON metadata on upload routes only.
+  const deployBodyBytes = 4 * Math.ceil(MAX_TOTAL_BYTES / 3) + 2_000_000;
+  app.use('/api/github/deploy-and-build', express.json({ limit: deployBodyBytes }));
+  app.use('/api/github/file-save', express.json({ limit: 6 * MAX_TEXT_BYTES + 10_000 }));
   app.use(express.json({ limit: '4mb' }));
 
   app.get('/api/github/config', (_req: Request, res: Response) => {
@@ -493,14 +486,14 @@ async function startServer() {
     const triggerWorkflow = body.triggerWorkflow === true;
     const requestedWorkflowRef = parseWorkflowRef(body.workflowId);
 
-    if (!Array.isArray(rawFiles) || rawFiles.length === 0 || rawFiles.length > 60) {
-      res.status(400).json({ error: 'Provide between 1 and 60 valid files.' });
+    if (!Array.isArray(rawFiles) || rawFiles.length === 0 || rawFiles.length > MAX_FILES) {
+      res.status(400).json({ error: `Provide between 1 and ${MAX_FILES} valid files.` });
       return;
     }
 
     const validatedFiles: Array<{ path: string; content: string; encoding: 'utf8' | 'base64' }> = [];
     const seenPaths = new Set<string>();
-    let totalPayloadChars = 0;
+    let totalBytes = 0;
 
     for (const item of rawFiles) {
       if (
@@ -527,33 +520,25 @@ async function startServer() {
         return;
       }
 
-      if (encoding === 'base64') {
-        const cleanedBase64 = rawContent.replace(/\s+/g, '');
-        if (!cleanedBase64 || cleanedBase64.length > 14_000_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanedBase64)) {
-          res.status(400).json({ error: `Binary file "${filePath}" is invalid or exceeds the 10MB per-file limit.` });
-          return;
-        }
-        totalPayloadChars += cleanedBase64.length;
-        if (totalPayloadChars > 26_000_000) {
-          res.status(400).json({ error: 'Combined upload payload exceeds the 20MB limit.' });
-          return;
-        }
-        seenPaths.add(filePath);
-        validatedFiles.push({ path: filePath, content: cleanedBase64, encoding: 'base64' });
-        continue;
-      }
-
-      if (rawContent.length > 500_000) {
-        res.status(400).json({ error: `Text file "${filePath}" exceeds the 500KB limit.` });
+      const content = encoding === 'base64' ? rawContent.replace(/\s+/g, '') : rawContent;
+      if (encoding === 'base64' && (!content || !/^[A-Za-z0-9+/]+={0,2}$/.test(content))) {
+        res.status(400).json({ error: `Binary file "${filePath}" contains invalid Base64.` });
         return;
       }
-      totalPayloadChars += rawContent.length;
-      if (totalPayloadChars > 26_000_000) {
-        res.status(400).json({ error: 'Combined upload payload exceeds the 20MB limit.' });
+
+      const bytes = Buffer.byteLength(content, encoding);
+      const limit = encoding === 'base64' ? MAX_BINARY_BYTES : MAX_TEXT_BYTES;
+      if (bytes > limit) {
+        res.status(400).json({ error: `File "${filePath}" exceeds the ${formatBytes(limit)} per-file limit.` });
+        return;
+      }
+      totalBytes += bytes;
+      if (totalBytes > MAX_TOTAL_BYTES) {
+        res.status(400).json({ error: `Combined upload exceeds the ${formatBytes(MAX_TOTAL_BYTES)} limit.` });
         return;
       }
       seenPaths.add(filePath);
-      validatedFiles.push({ path: filePath, content: rawContent, encoding: 'utf8' });
+      validatedFiles.push({ path: filePath, content, encoding });
     }
 
     const commitMessage =
@@ -1146,31 +1131,17 @@ async function startServer() {
         return;
       }
 
-      const tooLargeForEditor = (data.size ?? 0) > 500_000;
-      let isBinary = tooLargeForEditor;
-      let decodedContent = '';
-
-      if (!tooLargeForEditor && typeof data.content === 'string') {
-        const buf = Buffer.from(data.content.replace(/\s+/g, ''), 'base64');
-        if (looksBinaryBuffer(buf)) {
-          isBinary = true;
-        } else {
-          decodedContent = buf.toString('utf8');
-        }
+      const file = await readRepoFile(data, (sha) =>
+        githubFetch(
+          `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/git/blobs/${sha}`,
+          token
+        )
+      );
+      if (!file) {
+        res.status(502).json({ error: 'Unable to load the full file contents from GitHub.' });
+        return;
       }
-
-      res.json({
-        ok: true,
-        file: {
-          name: data.name,
-          path: data.path,
-          sha: data.sha,
-          size: data.size ?? 0,
-          isBinary,
-          content: decodedContent,
-          htmlUrl: data.html_url || '',
-        },
-      });
+      res.json({ ok: true, file });
     } catch {
       res.status(502).json({ error: 'Unable to fetch file content from GitHub.' });
     }
@@ -1196,8 +1167,8 @@ async function startServer() {
       return;
     }
 
-    if (typeof body.content !== 'string' || body.content.length > 500_000) {
-      res.status(400).json({ error: 'File content must be UTF-8 text under 500KB.' });
+    if (typeof body.content !== 'string' || Buffer.byteLength(body.content, 'utf8') > MAX_TEXT_BYTES) {
+      res.status(400).json({ error: `File content must be UTF-8 text up to ${formatBytes(MAX_TEXT_BYTES)}.` });
       return;
     }
 

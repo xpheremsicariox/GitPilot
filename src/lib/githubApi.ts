@@ -1,3 +1,5 @@
+import { MAX_TEXT_BYTES, formatBytes } from './fileLimits';
+import { readRepoFile } from './readRepoFile';
 import type {
   CodeCheckReport,
   GitHubArtifact,
@@ -101,27 +103,6 @@ function utf8ToBase64(text: string): string {
     binary += String.fromCharCode(...sub);
   }
   return btoa(binary);
-}
-
-function base64ToBytes(rawBase64: string): Uint8Array {
-  const cleaned = rawBase64.replace(/\s+/g, '');
-  const binary = atob(cleaned);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
-function looksBinaryBytes(bytes: Uint8Array): boolean {
-  const sampleLen = Math.min(bytes.length, 4096);
-  let suspicious = 0;
-  for (let i = 0; i < sampleLen; i += 1) {
-    const b = bytes[i];
-    if (b === 0) return true;
-    if (b < 7 || (b > 14 && b < 32)) suspicious += 1;
-  }
-  return sampleLen > 0 && suspicious / sampleLen > 0.12;
 }
 
 async function directGitHubFetch(
@@ -692,6 +673,9 @@ export async function ghDeployAndBuild(
         files: payload.files,
       }),
     });
+    if (res.status === 413) {
+      return { ok: false, error: 'The encoded upload is too large for the server. Send fewer files at a time.' };
+    }
     const data = (await res.json()) as {
       ok?: boolean;
       commitSha?: string;
@@ -948,30 +932,14 @@ export async function ghOpenFile(
   };
   if (data.type !== 'file') return { ok: false, error: 'Selected path is not a file.' };
 
-  const tooLarge = (data.size ?? 0) > 500_000;
-  let isBinary = tooLarge;
-  let decoded = '';
-  if (!tooLarge && typeof data.content === 'string') {
-    const bytes = base64ToBytes(data.content);
-    if (looksBinaryBytes(bytes)) {
-      isBinary = true;
-    } else {
-      decoded = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-    }
-  }
-
-  return {
-    ok: true,
-    file: {
-      name: data.name,
-      path: data.path,
-      sha: data.sha,
-      size: data.size ?? 0,
-      isBinary,
-      content: decoded,
-      htmlUrl: data.html_url || '',
-    },
-  };
+  const file = await readRepoFile(data, (sha) =>
+    directGitHubFetch(
+      `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/git/blobs/${sha}`,
+      t
+    )
+  );
+  if (!file) return { ok: false, error: `Unable to load the full contents of ${filePath}.` };
+  return { ok: true, file };
 }
 
 export async function ghSaveFile(
@@ -979,6 +947,9 @@ export async function ghSaveFile(
   target: GitHubTarget,
   payload: { filePath: string; content: string; sha?: string; commitMessage: string }
 ): Promise<{ ok: boolean; sha?: string; htmlUrl?: string; commitSha?: string; error?: string }> {
+  if (new TextEncoder().encode(payload.content).byteLength > MAX_TEXT_BYTES) {
+    return { ok: false, error: `Text files cannot exceed ${formatBytes(MAX_TEXT_BYTES)}.` };
+  }
   const mode = await getMode();
   if (mode === 'server') {
     const res = await fetch('/api/github/file-save', {
