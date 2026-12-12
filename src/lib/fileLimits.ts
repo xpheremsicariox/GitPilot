@@ -1,6 +1,6 @@
 const MB = 1_000_000;
 
-export const MAX_FILES = 500;
+export const MAX_FILES = 5_000;
 export const MAX_TEXT_BYTES = 5 * MB;
 export const MAX_BINARY_BYTES = 25 * MB;
 export const MAX_TOTAL_BYTES = 50 * MB;

@@ -1,3 +1,4 @@
+import { PagedFiles } from './PagedFiles';
 import { formatBytes } from '../lib/fileLimits';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -25,6 +26,7 @@ import type { DroppedProjectFile, RepoOpenFile, RepoTreeEntry } from '../types/b
 import { runLocalCodeCheck } from '../lib/codeChecker';
 import {
   importAnyZipToDropZone,
+  mergeDroppedFiles,
   readDroppedFile,
   sanitizeDroppedRepoPath,
 } from '../lib/zipTools';
@@ -288,17 +290,7 @@ export function RepoBrowserView({
         return;
       }
 
-      setPendingUploads((prev) => {
-        const merged = [...prev];
-        for (const item of collected) {
-          const idx = merged.findIndex(
-            (existing) => existing.repoPath.toLowerCase() === item.repoPath.toLowerCase()
-          );
-          if (idx >= 0) merged[idx] = item;
-          else merged.push(item);
-        }
-        return merged;
-      });
+      setPendingUploads((prev) => mergeDroppedFiles(prev, collected));
       setUploadCommitMsg(
         currentDir
           ? `Upload ${collected.length} ${collected.length === 1 ? 'file' : 'files'} to ${currentDir}`
@@ -714,7 +706,7 @@ export function RepoBrowserView({
           )}
 
           <div className="divide-y divide-slate-800/80 border border-slate-800 rounded-md bg-[#0B111B]">
-            {pendingUploads.map((item) => (
+            <PagedFiles files={pendingUploads}>{(item) => (
               <div
                 key={item.id}
                 className="px-3 py-2 flex items-center justify-between gap-2"
@@ -736,7 +728,7 @@ export function RepoBrowserView({
                   </button>
                 </div>
               </div>
-            ))}
+            )}</PagedFiles>
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2">

@@ -1,3 +1,5 @@
+import { uint8ToBase64 } from './base64';
+import { deployFiles } from './deployFiles';
 import { MAX_TEXT_BYTES, formatBytes } from './fileLimits';
 import { readRepoFile } from './readRepoFile';
 import type {
@@ -92,17 +94,6 @@ function encodeRepoPath(filePath: string): string {
     .split('/')
     .map((seg) => encodeURIComponent(seg))
     .join('/');
-}
-
-function utf8ToBase64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const sub = bytes.subarray(i, i + chunkSize);
-    binary += String.fromCharCode(...sub);
-  }
-  return btoa(binary);
 }
 
 async function directGitHubFetch(
@@ -673,7 +664,7 @@ export async function ghDeployAndBuild(
         files: payload.files,
       }),
     });
-    if (res.status === 413) {
+    if (res.status === 413 && !isJsonResponse(res)) {
       return { ok: false, error: 'The encoded upload is too large for the server. Send fewer files at a time.' };
     }
     const data = (await res.json()) as {
@@ -691,107 +682,15 @@ export async function ghDeployAndBuild(
   const t = requireToken(token);
   if (!t) return { ok: false, error: 'Paste your Classic GitHub token first.' };
 
-  const steps: GitHubDeployStep[] = [];
-  const repoRes = await directGitHubFetch(
-    `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`,
-    t
+  return deployFiles(
+    target,
+    {
+      files: payload.files,
+      commitMessage: payload.commitMessage,
+      workflowId: payload.triggerWorkflow ? payload.workflowId : null,
+    },
+    (path, init) => directGitHubFetch(path, t, init)
   );
-  if (!repoRes.ok) {
-    const msg = await parseDirectError(repoRes);
-    steps.push({ id: 'verify', label: 'Verify Repository', status: 'error', detail: msg });
-    return { ok: false, error: `Repository access failed: ${msg}`, steps };
-  }
-
-  const repoData = (await repoRes.json()) as { html_url: string; default_branch: string };
-  const effectiveBranch = target.branch || repoData.default_branch || 'main';
-  steps.push({
-    id: 'verify',
-    label: 'Verify Repository',
-    status: 'done',
-    detail: `Connected to ${target.owner}/${target.repo} (${effectiveBranch})`,
-  });
-
-  let latestCommitSha = '';
-  const committedPaths: string[] = [];
-
-  for (const file of payload.files) {
-    const existing = await directCheckFileExists(
-      { ...target, branch: effectiveBranch },
-      t,
-      file.path
-    );
-    const putBody: Record<string, string> = {
-      message: `${payload.commitMessage} (${file.path})`,
-      content:
-        file.encoding === 'base64'
-          ? file.content.replace(/\s+/g, '')
-          : utf8ToBase64(file.content),
-      branch: effectiveBranch,
-    };
-    if (existing.sha) putBody.sha = existing.sha;
-
-    const putRes = await directGitHubFetch(
-      `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/contents/${encodeRepoPath(file.path)}`,
-      t,
-      { method: 'PUT', body: JSON.stringify(putBody) }
-    );
-    if (!putRes.ok) {
-      const msg = await parseDirectError(putRes);
-      steps.push({
-        id: 'commit',
-        label: 'Push Files to GitHub',
-        status: 'error',
-        detail: `Failed on ${file.path}: ${msg}`,
-      });
-      return { ok: false, error: `Failed committing ${file.path}: ${msg}`, steps };
-    }
-    const putJson = (await putRes.json()) as { commit?: { sha?: string } };
-    if (putJson.commit?.sha) latestCommitSha = putJson.commit.sha;
-    committedPaths.push(file.path);
-  }
-
-  steps.push({
-    id: 'commit',
-    label: 'Push Files to GitHub',
-    status: 'done',
-    detail: `Committed ${committedPaths.length} ${committedPaths.length === 1 ? 'file' : 'files'} (${committedPaths.join(', ')})`,
-  });
-
-  let workflowUrl = `${repoData.html_url}/actions`;
-  if (payload.triggerWorkflow && payload.workflowId) {
-    await new Promise((r) => setTimeout(r, 1200));
-    const dispatchRes = await directGitHubFetch(
-      `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/actions/workflows/${encodeURIComponent(payload.workflowId)}/dispatches`,
-      t,
-      { method: 'POST', body: JSON.stringify({ ref: effectiveBranch }) }
-    );
-    if (dispatchRes.status === 204 || dispatchRes.ok) {
-      steps.push({
-        id: 'dispatch',
-        label: 'Trigger Workflow',
-        status: 'done',
-        detail: `Dispatched workflow on branch "${effectiveBranch}"`,
-      });
-    } else {
-      const msg = await parseDirectError(dispatchRes);
-      steps.push({
-        id: 'dispatch',
-        label: 'Trigger Workflow',
-        status: 'warning',
-        detail: `Files pushed. Manual dispatch note: ${msg}`,
-      });
-    }
-  } else {
-    workflowUrl = repoData.html_url;
-  }
-
-  return {
-    ok: true,
-    commitSha: latestCommitSha,
-    actionsUrl: workflowUrl,
-    repoUrl: repoData.html_url,
-    steps,
-  };
 }
 
 export async function ghDispatchWorkflow(
@@ -947,7 +846,8 @@ export async function ghSaveFile(
   target: GitHubTarget,
   payload: { filePath: string; content: string; sha?: string; commitMessage: string }
 ): Promise<{ ok: boolean; sha?: string; htmlUrl?: string; commitSha?: string; error?: string }> {
-  if (new TextEncoder().encode(payload.content).byteLength > MAX_TEXT_BYTES) {
+  const bytes = new TextEncoder().encode(payload.content);
+  if (bytes.byteLength > MAX_TEXT_BYTES) {
     return { ok: false, error: `Text files cannot exceed ${formatBytes(MAX_TEXT_BYTES)}.` };
   }
   const mode = await getMode();
@@ -973,7 +873,7 @@ export async function ghSaveFile(
 
   const putBody: Record<string, string> = {
     message: payload.commitMessage || `Update ${payload.filePath}`,
-    content: utf8ToBase64(payload.content),
+    content: uint8ToBase64(bytes),
     branch: target.branch,
   };
   if (payload.sha) {

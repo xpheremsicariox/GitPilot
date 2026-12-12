@@ -24,7 +24,7 @@ import type {
   StagedFileCheckStatus,
 } from './types/builder';
 import { getCodeContentSignature, runLocalCodeCheck } from './lib/codeChecker';
-import { sanitizeDroppedRepoPath } from './lib/zipTools';
+import { mergeDroppedFiles, sanitizeDroppedRepoPath } from './lib/zipTools';
 import { loadCustomFolderPresets, saveCustomFolderPresets } from './lib/folderPresets';
 import {
   aiCodeCheckRequest,
@@ -295,17 +295,7 @@ export default function App() {
       setBatchScanError(null);
       setDroppedFilesByWorkspace((prev) => {
         const current = prev[activeWorkspace.id] ?? [];
-        const merged = [...current];
-        for (const item of incoming) {
-          const idx = merged.findIndex(
-            (existing) => existing.repoPath.toLowerCase() === item.repoPath.toLowerCase()
-          );
-          if (idx >= 0) {
-            merged[idx] = item;
-          } else {
-            merged.push(item);
-          }
-        }
+        const merged = mergeDroppedFiles(current, incoming);
         return { ...prev, [activeWorkspace.id]: merged };
       });
     },
@@ -983,8 +973,9 @@ export default function App() {
         setActionsUrl(data.actionsUrl ?? data.repoUrl ?? null);
       }
 
+      const dispatched = data.steps?.some((step) => step.id === 'dispatch' && step.status === 'done');
       setStatusMessage(
-        `Sent ${payloadFiles.length} ${payloadFiles.length === 1 ? 'item' : 'items'} to ${activeWorkspace.repoOwner}/${activeWorkspace.repoName}${triggerWorkflow && workflowId ? ' and triggered workflow' : ''}${data.commitSha ? ` (${data.commitSha.slice(0, 7)})` : ''}.`
+        `Committed ${payloadFiles.length} ${payloadFiles.length === 1 ? 'item' : 'items'} to ${activeWorkspace.repoOwner}/${activeWorkspace.repoName}${dispatched ? ' and triggered workflow' : ''}${data.commitSha ? ` (${data.commitSha.slice(0, 7)})` : ''}.`
       );
 
       await fetchWorkflows(
