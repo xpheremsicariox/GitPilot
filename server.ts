@@ -4,7 +4,8 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
 
-import { MAX_BINARY_BYTES, MAX_FILES, MAX_TEXT_BYTES, MAX_TOTAL_BYTES, formatBytes } from './src/lib/fileLimits.ts';
+import { deployFiles, isSafeRepoPath } from './src/lib/deployFiles.ts';
+import { MAX_FILES, MAX_TEXT_BYTES, MAX_TOTAL_BYTES, formatBytes } from './src/lib/fileLimits.ts';
 import { readRepoFile } from './src/lib/readRepoFile.ts';
 
 dotenv.config();
@@ -69,38 +70,6 @@ function parseRepoTarget(body: Record<string, unknown>): { target?: GitHubRepoTa
       branch: rawBranch,
     },
   };
-}
-
-/**
- * Validates that a committed/queried repository path is a safe relative path:
- * - No leading/trailing slashes, backslashes, double slashes, drive letters, or control chars
- * - No "." or ".." traversal segments
- * - Blocks ".git" metadata directory (".github/..." and ".gitignore" remain allowed)
- */
-function isSafeRepoPath(filePath: string): boolean {
-  if (!filePath || filePath.length > 240) return false;
-  if (
-    filePath.startsWith('/') ||
-    filePath.endsWith('/') ||
-    filePath.includes('\\') ||
-    filePath.includes('//') ||
-    /^[a-zA-Z]:/.test(filePath) ||
-    /[\x00-\x1f\x7f]/.test(filePath)
-  ) {
-    return false;
-  }
-
-  const segments = filePath.split('/');
-  if (segments.length === 0 || segments.length > 20) return false;
-
-  for (let i = 0; i < segments.length; i += 1) {
-    const seg = segments[i];
-    if (!seg || seg === '.' || seg === '..') return false;
-    if (i === 0 && seg.toLowerCase() === '.git') return false;
-    if (/[<>:"|?*]/.test(seg)) return false;
-  }
-
-  return true;
 }
 
 function encodeRepoPath(filePath: string): string {
@@ -249,7 +218,7 @@ async function fetchRepoWorkflows(
 async function startServer() {
   const app = express();
   // Allow for Base64 expansion and JSON metadata on upload routes only.
-  const deployBodyBytes = 4 * Math.ceil(MAX_TOTAL_BYTES / 3) + 2_000_000;
+  const deployBodyBytes = 4 * Math.ceil(MAX_TOTAL_BYTES / 3) + MAX_FILES * 1024;
   app.use('/api/github/deploy-and-build', express.json({ limit: deployBodyBytes }));
   app.use('/api/github/file-save', express.json({ limit: 6 * MAX_TEXT_BYTES + 10_000 }));
   app.use(express.json({ limit: '4mb' }));
@@ -481,201 +450,16 @@ async function startServer() {
       return;
     }
 
-    const target = parsed.target;
-    const rawFiles = body.files;
-    const triggerWorkflow = body.triggerWorkflow === true;
-    const requestedWorkflowRef = parseWorkflowRef(body.workflowId);
-
-    if (!Array.isArray(rawFiles) || rawFiles.length === 0 || rawFiles.length > MAX_FILES) {
-      res.status(400).json({ error: `Provide between 1 and ${MAX_FILES} valid files.` });
-      return;
-    }
-
-    const validatedFiles: Array<{ path: string; content: string; encoding: 'utf8' | 'base64' }> = [];
-    const seenPaths = new Set<string>();
-    let totalBytes = 0;
-
-    for (const item of rawFiles) {
-      if (
-        !item ||
-        typeof item !== 'object' ||
-        typeof (item as { path?: unknown }).path !== 'string' ||
-        typeof (item as { content?: unknown }).content !== 'string'
-      ) {
-        res.status(400).json({ error: 'Malformed file entry in payload.' });
-        return;
-      }
-      const filePath = (item as { path: string }).path.trim();
-      const rawContent = (item as { content: string }).content;
-      const encoding = (item as { encoding?: unknown }).encoding === 'base64' ? 'base64' : 'utf8';
-
-      if (seenPaths.has(filePath)) {
-        continue;
-      }
-
-      if (!isSafeRepoPath(filePath)) {
-        res.status(400).json({
-          error: `Path "${filePath}" is not a valid safe repository path.`,
-        });
-        return;
-      }
-
-      const content = encoding === 'base64' ? rawContent.replace(/\s+/g, '') : rawContent;
-      if (encoding === 'base64' && (!content || !/^[A-Za-z0-9+/]+={0,2}$/.test(content))) {
-        res.status(400).json({ error: `Binary file "${filePath}" contains invalid Base64.` });
-        return;
-      }
-
-      const bytes = Buffer.byteLength(content, encoding);
-      const limit = encoding === 'base64' ? MAX_BINARY_BYTES : MAX_TEXT_BYTES;
-      if (bytes > limit) {
-        res.status(400).json({ error: `File "${filePath}" exceeds the ${formatBytes(limit)} per-file limit.` });
-        return;
-      }
-      totalBytes += bytes;
-      if (totalBytes > MAX_TOTAL_BYTES) {
-        res.status(400).json({ error: `Combined upload exceeds the ${formatBytes(MAX_TOTAL_BYTES)} limit.` });
-        return;
-      }
-      seenPaths.add(filePath);
-      validatedFiles.push({ path: filePath, content, encoding });
-    }
-
-    const commitMessage =
-      typeof body.commitMessage === 'string' && body.commitMessage.trim().length > 0
-        ? body.commitMessage.trim().slice(0, 140)
-        : 'Push files from GitPilot';
-
-    const steps: Array<{ id: string; label: string; status: 'done' | 'warning' | 'error'; detail: string }> = [];
-
-    try {
-      const repoRes = await githubFetch(
-        `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`,
-        token
-      );
-      if (!repoRes.ok) {
-        const msg = await parseErrorMessage(repoRes);
-        res.status(repoRes.status === 404 ? 404 : 400).json({
-          error: `Repository access failed: ${msg}`,
-          steps: [{ id: 'verify', label: 'Verify Repository', status: 'error', detail: msg }],
-        });
-        return;
-      }
-      const repoData = (await repoRes.json()) as { html_url: string; default_branch: string };
-      const effectiveBranch = target.branch || repoData.default_branch || 'main';
-      steps.push({
-        id: 'verify',
-        label: 'Verify Repository',
-        status: 'done',
-        detail: `Connected to ${target.owner}/${target.repo} (${effectiveBranch})`,
-      });
-
-      let latestCommitSha = '';
-      const committedPaths: string[] = [];
-
-      for (const file of validatedFiles) {
-        const encodedPath = encodeRepoPath(file.path);
-        const existing = await checkFileExists({ ...target, branch: effectiveBranch }, token, file.path);
-
-        const putBody: Record<string, string> = {
-          message: `${commitMessage} (${file.path})`,
-          content:
-            file.encoding === 'base64'
-              ? file.content
-              : Buffer.from(file.content, 'utf8').toString('base64'),
-          branch: effectiveBranch,
-        };
-        if (existing.sha) {
-          putBody.sha = existing.sha;
-        }
-
-        const putRes = await githubFetch(
-          `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/contents/${encodedPath}`,
-          token,
-          {
-            method: 'PUT',
-            body: JSON.stringify(putBody),
-          }
-        );
-
-        if (!putRes.ok) {
-          const msg = await parseErrorMessage(putRes);
-          const hint =
-            file.path.startsWith('.github/workflows/') && (putRes.status === 403 || putRes.status === 404)
-              ? ' — Ensure your GitHub token includes the "workflow" scope (or Workflows: Read & write).'
-              : '';
-          steps.push({
-            id: 'commit',
-            label: 'Push Files to GitHub',
-            status: 'error',
-            detail: `Failed on ${file.path}: ${msg}${hint}`,
-          });
-          res.status(400).json({ error: `Failed committing ${file.path}: ${msg}${hint}`, steps });
-          return;
-        }
-
-        const putJson = (await putRes.json()) as { commit?: { sha?: string } };
-        if (putJson.commit?.sha) {
-          latestCommitSha = putJson.commit.sha;
-        }
-        committedPaths.push(file.path);
-      }
-
-      steps.push({
-        id: 'commit',
-        label: 'Push Files to GitHub',
-        status: 'done',
-        detail: `Committed ${committedPaths.length} ${committedPaths.length === 1 ? 'file' : 'files'} (${committedPaths.join(', ')})`,
-      });
-
-      let workflowUrl = `${repoData.html_url}/actions`;
-
-      if (triggerWorkflow && requestedWorkflowRef) {
-        await new Promise((resolve) => setTimeout(resolve, 1200));
-
-        const dispatchRes = await githubFetch(
-          `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/actions/workflows/${encodeURIComponent(requestedWorkflowRef)}/dispatches`,
-          token,
-          {
-            method: 'POST',
-            body: JSON.stringify({ ref: effectiveBranch }),
-          }
-        );
-
-        if (dispatchRes.status === 204 || dispatchRes.ok) {
-          steps.push({
-            id: 'dispatch',
-            label: 'Trigger Workflow',
-            status: 'done',
-            detail: `Dispatched workflow on branch "${effectiveBranch}"`,
-          });
-        } else {
-          const msg = await parseErrorMessage(dispatchRes);
-          steps.push({
-            id: 'dispatch',
-            label: 'Trigger Workflow',
-            status: 'warning',
-            detail: `Files pushed. Manual dispatch note: ${msg}`,
-          });
-        }
-      } else {
-        workflowUrl = repoData.html_url;
-      }
-
-      res.json({
-        ok: true,
-        commitSha: latestCommitSha,
-        branch: effectiveBranch,
-        actionsUrl: workflowUrl,
-        repoUrl: repoData.html_url,
-        steps,
-      });
-    } catch {
-      res.status(502).json({
-        error: 'Network error while communicating with GitHub API.',
-        steps,
-      });
-    }
+    const result = await deployFiles(
+      parsed.target,
+      {
+        files: body.files,
+        commitMessage: body.commitMessage,
+        workflowId: body.triggerWorkflow === true ? parseWorkflowRef(body.workflowId) : null,
+      },
+      (path, init) => githubFetch(path, token, init)
+    );
+    res.status(result.ok ? 200 : result.status).json(result);
   });
 
   app.post('/api/github/dispatch', async (req: Request, res: Response) => {

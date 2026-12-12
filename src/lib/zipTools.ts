@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { uint8ToBase64 } from './base64';
 import {
   MAX_BINARY_BYTES,
   MAX_FILES,
@@ -162,21 +163,18 @@ export function isLikelyTextFile(fileName: string, mimeType = ''): boolean {
   return false;
 }
 
-function uint8ToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
-}
-
 function bytesContainNullBinary(bytes: Uint8Array): boolean {
   const sampleLen = Math.min(bytes.length, 4096);
   for (let i = 0; i < sampleLen; i += 1) {
     if (bytes[i] === 0) return true;
   }
   return false;
+}
+
+export function mergeDroppedFiles(current: DroppedProjectFile[], incoming: DroppedProjectFile[]) {
+  const byPath = new Map(current.map((file) => [file.repoPath, file]));
+  for (const file of incoming) byPath.set(file.repoPath, file);
+  return Array.from(byPath.values());
 }
 
 export async function readDroppedFile(file: File, folderPrefix = ''): Promise<DroppedProjectFile> {

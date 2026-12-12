@@ -9,16 +9,16 @@ async function archive(zip: JSZip) {
   return new File([await zip.generateAsync({ type: 'arraybuffer' })], 'project.zip');
 }
 
-test('500 usable files import, ignored entries do not count, and file 501 fails', async () => {
+test('5000 usable files import, ignored entries do not count, and file 5001 fails', async () => {
   const zip = new JSZip();
-  for (let i = 0; i < 500; i++) zip.file(`project/src/${i}.ts`, 'export {}');
+  for (let i = 0; i < 5000; i++) zip.file(`project/src/${i}.ts`, 'export {}');
   zip.file('project/node_modules/ignored.js', '');
   const result = await importAnyZipToDropZone(await archive(zip));
-  assert.equal(result.files.length, 500);
+  assert.equal(result.files.length, 5000);
   assert.equal(result.skippedCount, 1);
-  assert.equal(result.files[499].repoPath, 'src/499.ts');
+  assert.equal(result.files[4999].repoPath, 'src/4999.ts');
   zip.file('project/extra.txt', '');
-  await assert.rejects(importAnyZipToDropZone(await archive(zip)), /maximum 500 files/);
+  await assert.rejects(importAnyZipToDropZone(await archive(zip)), /maximum 5000 files/);
 });
 
 test('text imports and editor saves use UTF-8 bytes', async () => {

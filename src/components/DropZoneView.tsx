@@ -1,3 +1,4 @@
+import { PagedFiles } from './PagedFiles';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   UploadCloud,
@@ -179,24 +180,15 @@ export function DropZoneView({
   }, [stagedFolders, droppedFiles]);
 
   const fileCountByFolder = useMemo(() => {
-    const counts: Record<string, number> = { '': 0 };
-    for (const folder of allFolders) {
-      counts[folder] = 0;
-    }
+    const counts: Record<string, number> = Object.create(null);
+    const folders = new Map(allFolders.map((path) => [path.toLowerCase(), path]));
     for (const file of droppedFiles) {
-      const idx = file.repoPath.lastIndexOf('/');
-      if (idx <= 0) {
-        counts[''] = (counts[''] ?? 0) + 1;
-      } else {
-        const dir = file.repoPath.slice(0, idx);
-        for (const folder of allFolders) {
-          if (
-            dir.toLowerCase() === folder.toLowerCase() ||
-            dir.toLowerCase().startsWith(`${folder.toLowerCase()}/`)
-          ) {
-            counts[folder] = (counts[folder] ?? 0) + 1;
-          }
-        }
+      let dir = file.repoPath.toLowerCase();
+      if (!dir.includes('/')) counts[''] = (counts[''] ?? 0) + 1;
+      while (dir.includes('/')) {
+        dir = dir.slice(0, dir.lastIndexOf('/'));
+        const folder = folders.get(dir);
+        if (folder) counts[folder] = (counts[folder] ?? 0) + 1;
       }
     }
     return counts;
@@ -358,6 +350,7 @@ export function DropZoneView({
     };
 
     onAddDroppedFiles([newEntry]);
+    setCheckerFileId(null);
     setExpandedFileId(newEntry.id);
     setNewBlankPath('');
     setLocalStatus(`Created blank file ${safePath}. Paste or type code below to auto-scan.`);
@@ -981,7 +974,7 @@ export function DropZoneView({
           </div>
         ) : (
           <div className="divide-y divide-slate-800/80">
-            {droppedFiles.map((file) => {
+            <PagedFiles files={droppedFiles} focusId={checkerFileId ?? expandedFileId}>{(file) => {
               const isText = file.encoding === 'utf8';
               const isExpanded = expandedFileId === file.id;
               const isCheckerOpen = checkerFileId === file.id;
@@ -1120,7 +1113,7 @@ export function DropZoneView({
                   )}
                 </div>
               );
-            })}
+            }}</PagedFiles>
           </div>
         )}
       </section>
@@ -1131,7 +1124,7 @@ export function DropZoneView({
           <div>
             <h2 className="text-sm font-semibold text-slate-100">Send Folders &amp; Files to Repo Build</h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Commits all folders and files above to your connected repository and triggers your selected workflow.
+              Sends all staged files in one commit, including files hidden by the filter. You can also trigger a workflow.
               {emptyCreatedFolders.length > 0 && (
                 <span className="text-slate-300">
                   {' '}

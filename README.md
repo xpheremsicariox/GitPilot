@@ -14,7 +14,7 @@
 ## Features
 
 * **Dynamic Multi-User Repo & Branch Picker:** Authenticate with a GitHub Personal Access Token (`ghp_...` or `github_pat_...`) to load your profile, repositories, and branches automatically—or enter any `owner/repo` manually.
-* **Mobile Folder & `.ZIP` Build Staging:** Extract `.zip` archives on the fly, stage nested folder trees (`src/`, `Config/`, `.github/workflows/`, etc.), and send a batch of files to GitHub. GitPilot commits files individually, so GitHub rate limits can interrupt large batches.
+* **Mobile Folder & `.ZIP` Build Staging:** Extract `.zip` archives on the fly, stage nested folder trees (`src/`, `Config/`, `.github/workflows/`, etc.), and publish the staged files together in one commit.
 * **Live GitHub Actions Monitor & Artifact Downloader:** Track workflow runs in real time with status badges and download compiled `.zip` / `.dll` build artifacts directly to your device.
 * **Installable Mobile PWA:** Works offline-ready as an Android/iOS home-screen app via GitHub Pages.
 
@@ -22,9 +22,19 @@
 
 ## Upload limits
 
-Each ZIP can contain up to **500 usable files**. GitPilot skips ignored entries such as `.git/` and `node_modules/` before counting. The ZIP can be up to **60 MB** with **50 MB** of extracted files.
+Each ZIP can contain up to **5,000 usable files**. GitPilot skips ignored entries such as `.git/` and `node_modules/` before counting. The ZIP can be up to **60 MB** with **50 MB** of extracted files.
 
-Individual files can be up to **5 MB for text** or **25 MB for binary data**, including files inside ZIPs. The repository editor supports text files up to 5 MB. The optional server accepts up to 500 files and 50 MB of file data per deployment, measured before Base64 encoding. All limits use decimal MB (1,000,000 bytes).
+Individual files can be up to **5 MB for text** or **25 MB for binary data**, including files inside ZIPs. The repository editor supports text files up to 5 MB. Each commit can contain up to **5,000 files and 50 MB** of file data before Base64 encoding, including any generated `.gitkeep` files. All limits use decimal MB (1,000,000 bytes).
+
+---
+
+## Bulk commits
+
+The Build and Repo tabs show staged files in pages of 50. Filtering changes only the visible list. Sending a batch includes every staged file.
+
+GitPilot uses GitHub’s [createCommitOnBranch](https://docs.github.com/en/graphql/reference/commits#createcommitonbranch) mutation to add or replace the staged paths in a single commit. Other files stay in place. The branch needs an initial commit, such as a README. GitPilot initializes repositories it creates.
+
+If the branch changes during the upload, GitHub rejects the batch. Review the latest changes before retrying. If the connection drops during a commit, check the branch history first. GitPilot only requests a selected workflow after GitHub confirms the commit.
 
 ---
 

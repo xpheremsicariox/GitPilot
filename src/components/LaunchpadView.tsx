@@ -1,3 +1,4 @@
+import { PagedFiles } from './PagedFiles';
 import { formatBytes } from '../lib/fileLimits';
 import React, { useState } from 'react';
 import {
@@ -1002,7 +1003,7 @@ export function LaunchpadView({
               </div>
 
               <div className="divide-y divide-slate-800/80 border-t border-slate-800 text-xs">
-                {droppedFiles.map((file) => {
+                <PagedFiles files={droppedFiles}>{(file) => {
                   const status = stagedCheckSummary.byFileId[file.id];
                   return (
                     <div
@@ -1050,7 +1051,7 @@ export function LaunchpadView({
                       </div>
                     </div>
                   );
-                })}
+                }}</PagedFiles>
               </div>
             </section>
           )}
