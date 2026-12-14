@@ -1,6 +1,8 @@
 {
-  "name": "ALPR Lite Studio",
-  "description": "LSPDFR ALPR Lite plugin builder, live patrol radar simulator, and one-click GitHub Actions build.yml deployer.",
+  "name": "GitPilot",
+  "description": "Mobile-first GitHub client and build staging PWA: manage repos, stage folders/ZIPs, monitor Actions, download artifacts. RAM-only token handling on the static build.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

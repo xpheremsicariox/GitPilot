@@ -1,9 +1,8 @@
 {
-  "name": "react-example",
-  "private": true,
-  "version": "0.0.0",
+  "name": "gitpilot",
+  "version": "1.0.0",
   "author": "Pherem Sicario",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -12,7 +11,9 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts"
+    "test": "node --import tsx --test tests/*.test.ts",
+    "dev:static": "vite",
+    "check": "npm run lint && npm test"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
@@ -38,5 +39,11 @@
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "vite-plugin-pwa": "^2.0.0"
+  },
+  "description": "Mobile-first GitHub client and build staging PWA with RAM-only token handling.",
+  "homepage": "https://xpheremsicariox.github.io/GitPilot/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xpheremsicariox/GitPilot.git"
   }
 }

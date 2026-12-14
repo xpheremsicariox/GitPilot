@@ -40,8 +40,9 @@ If the branch changes during the upload, GitHub rejects the batch. Review the la
 
 ## Security & Privacy
 
-* **100% Client-Side Execution:** GitPilot runs entirely in your browser and communicates directly with `https://api.github.com`.
-* **RAM-Only Token Memory:** Your GitHub token lives strictly in active JavaScript memory for your current tab session—never written to `localStorage`, `sessionStorage`, cookies, or external servers.
+* **Static build (GitHub Pages):** runs entirely in your browser and communicates directly with `https://api.github.com`. No GitPilot backend sees your token or files.
+* **RAM-Only Token Memory:** your GitHub token lives in active JavaScript memory for the current tab session—never written to `localStorage`, `sessionStorage`, or cookies. Folder presets (names/paths only, no token) are saved in `localStorage`.
+* **Optional server mode:** `server.ts` is a self-hosted variant that proxies GitHub calls and enables the AI Deep Scan checker (`GEMINI_API_KEY`). Only use it on a server you control; see `.env.example`.
 
 ---
 
@@ -50,6 +51,22 @@ If the branch changes during the upload, GitHub rejects the batch. Review the la
 1. Open the live web app at **`https://xpheremsicariox.github.io/GitPilot/`** (or tap **Add to Home Screen / Install App** in your mobile browser).
 2. Generate a GitHub Personal Access Token with `repo` and `workflow` scopes and paste it into the auth bar.
 3. Select a repository and branch, stage files or a `.zip` package, and push or monitor your Actions builds.
+
+---
+
+## Development
+
+```bash
+npm install --legacy-peer-deps
+npm run dev:static   # static PWA (same mode as GitHub Pages)
+npm run check        # TypeScript check + unit tests
+npm run build        # production build into dist/
+npm run dev          # optional server mode (server.ts, needs .env)
+```
+
+Unit tests cover bulk-commit safety (single commit, branch-head guard, no
+retry after a lost response) and upload limits (5,000 files, ZIP expansion
+caps, UTF-8 byte counting).
 
 ---
 
