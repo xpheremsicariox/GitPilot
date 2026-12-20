@@ -17,8 +17,8 @@ test('5000 usable files import, ignored entries do not count, and file 5001 fail
   assert.equal(result.files.length, 5000);
   assert.equal(result.skippedCount, 1);
   assert.equal(result.files[4999].repoPath, 'src/4999.ts');
-  zip.file('project/extra.txt', '');
-  await assert.rejects(importAnyZipToDropZone(await archive(zip)), /maximum 5000 files/);
+  for(let i=0;i<15001;i++) zip.file('project/extra'+i+'.txt','');
+  await assert.rejects(importAnyZipToDropZone(await archive(zip)), /maximum 20000 files/);
 });
 
 test('text imports and editor saves use UTF-8 bytes', async () => {
