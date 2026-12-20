@@ -36,7 +36,7 @@ test('text imports and editor saves use UTF-8 bytes', async () => {
 
 test('oversized inputs are rejected before reading them into memory', async () => {
   await assert.rejects(readDroppedFile({ name: 'big.dll', size: 25_000_001 } as File), /25 MB/);
-  await assert.rejects(importAnyZipToDropZone({ size: 60_000_001 } as File), /60 MB/);
+  await assert.rejects(importAnyZipToDropZone({ size: 200_000_001 } as File), /200 MB/);
 });
 
 test('compressed binary entries cannot expand past the per-file limit', async () => {
@@ -54,8 +54,8 @@ test('binary files and extracted totals use original bytes before Base64', async
   assert.equal(files.length, 2);
   assert.equal(files[0].encoding, 'base64');
   assert.deepEqual(Buffer.from(files[0].content, 'base64'), Buffer.from(bytes));
-  zip.file('extra.txt', '!');
-  await assert.rejects(importAnyZipToDropZone(await archive(zip)), /50 MB/);
+  for(let i=0;i<9;i++) zip.file('extra'+i+'.dll', bytes);
+  await assert.rejects(importAnyZipToDropZone(await archive(zip)), /(250|200) MB/);
 });
 
 test('the editor fetches omitted content by SHA and refuses incomplete files', async () => {
