@@ -41,7 +41,7 @@ test('5000 mixed files use one commit guarded by the branch head, then one workf
   ]);
   const { query, variables: { input } } = requests[2].body;
   assert.match(query, /createCommitOnBranch/);
-  assert.deepEqual(input.branch, { repositoryNameWithOwner: 'example/project', refName: 'refs/heads/feature/upload' });
+  assert.deepEqual(input.branch, { repositoryNameWithOwner: 'example/project', branchName: 'feature/upload' });
   assert.equal(input.expectedHeadOid, head);
   assert.deepEqual(input.message, { headline: 'Upload files', body: 'One batch' });
   assert.equal(input.fileChanges.additions.length, 5000);

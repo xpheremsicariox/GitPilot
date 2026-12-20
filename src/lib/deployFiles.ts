@@ -154,7 +154,7 @@ export async function deployFiles(
       if (!expectedHeadOid) return fail('GitHub did not return the current branch commit.', 502);
       const [headline, ...body] = message.split(/\r?\n/);
       const input = {
-        branch: { repositoryNameWithOwner: name, refName: `refs/heads/${branch}` },
+        branch: { repositoryNameWithOwner: name, branchName: branch },
         expectedHeadOid,
         message: { headline, body: body.join('\n') || undefined },
         fileChanges: { additions },
